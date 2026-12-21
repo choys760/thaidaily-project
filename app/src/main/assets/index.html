@@ -55,7 +55,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .pron{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:8px}
 .word{display:flex;gap:2px}
 .syl{display:flex;flex-direction:column;align-items:center;min-width:26px}
-.syl svg{width:24px;height:12px;overflow:visible}
+.syl svg{width:24px;height:12px;flex:none;overflow:visible}
 .syl .k{font-weight:800;font-size:15px;line-height:1.2}
 .syl .r{font-size:10.5px;color:var(--sub);line-height:1.1}
 .big .syl{min-width:36px}.big .syl svg{width:32px;height:16px}.big .syl .k{font-size:20px}.big .syl .r{font-size:12.5px}
@@ -117,8 +117,10 @@ h2{font-size:22px;margin:4px 0 14px}
 .bubwho.me{text-align:right;color:var(--pri)}
 .legend{display:flex;flex-wrap:wrap;gap:8px}
 .legend div{display:flex;align-items:center;gap:6px;background:#fff;border-radius:12px;padding:8px 10px;font-weight:800;font-size:13px}
-.legend svg{width:26px;height:13px}
-.set{display:flex;justify-content:space-between;align-items:center;padding:15px 0;border-bottom:1px solid var(--line);gap:10px}
+.legend svg{width:26px;height:15px;flex:none}
+.set{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:15px 0;border-bottom:1px solid var(--line);gap:10px}
+.set .l{flex:1 1 150px;min-width:0}.set .seg,.set .sw,.set input,.set button{flex:none}
+.seg button{white-space:nowrap}
 .set:last-child{border-bottom:0}
 .set .l b{display:block;font-size:16px}.set .l span{font-size:13px;color:var(--sub);font-weight:600}
 .seg{display:flex;background:#EFEBE4;border-radius:12px;padding:3px}
@@ -180,7 +182,7 @@ WEEKS.forEach(w => w.scenes.forEach(sc => {
 let S;
 function load(){
   try{ S = JSON.parse(localStorage.getItem(KEY)) || {}; }catch(e){ S = {}; }
-  S.settings = Object.assign({gender:'m', perDay:6, rate:0.8, notify:true, time:'08:00', roman:true}, S.settings||{});
+  S.settings = Object.assign({gender:'m', other:'m', perDay:6, rate:0.8, notify:true, time:'08:00', roman:true}, S.settings||{});
   S.cards = S.cards || {}; S.log = S.log || {}; S.today = S.today || null;
 }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} syncReminder(); }
@@ -192,26 +194,34 @@ function toneRoman(r,t){
   const i = r.search(/[aeiou]/); if(i<0) return r;
   return (r.slice(0,i+1)+mark+r.slice(i+1)).normalize('NFC');
 }
+const HAIR = ['yawm','tat','sa'];   // ย้อมผม·ตัดผม·สระผม 의 ผม(머리카락)은 바꾸지 않음
 function view(line){
-  // 여성 말투일 때 '나'의 문장: ครับ→ค่ะ/คะ, ผม→ฉัน
+  // 말투 변환: 내 문장 → 설정의 '내 말투', 상대 문장 → '상대 말투'
   let words = parsePron(line.pron), th = line.th;
-  if(line.who==='me' && S.settings.gender==='f'){
-    const flat = words.flat();
-    const kIdx = flat.map((s,i)=>s.r==='khrap'?i:-1).filter(i=>i>=0);
-    const forms = kIdx.map((fi,n) => {
-      const last = n===kIdx.length-1;
-      const prev = flat[fi-1];
-      const high = (last && line.q) || (prev && prev.r==='na');
-      return high;
-    });
+  const g = line.who==='me' ? S.settings.gender : S.settings.other;
+  if(g!=='m' && g!=='f') return {th, words};
+  const isQ = !!line.q || /\?\s*$/.test(line.ko);
+  const flat = words.flat();
+  const pIdx = flat.map((x,i)=>(x.r==='khrap'||(x.r==='kha'&&(x.t==='F'||x.t==='H')))?i:-1).filter(i=>i>=0);
+  if(g==='f'){
+    const high = pIdx.map((fi,n)=>{ const prev=flat[fi-1]; return (n===pIdx.length-1 && isQ) || (prev && prev.r==='na'); });
     let n=0;
-    words = words.map(w => w.map(s => {
-      if(s.r==='khrap'){ const h=forms[n++]; return {k:'카',r:'kha',t:h?'H':'F'}; }
-      if(s.r==='phom') return {k:'찬',r:'chan',t:'R'};
-      return s;
+    words = words.map(w => w.map((x,i,arr) => {
+      if(x.r==='khrap'||(x.r==='kha'&&(x.t==='F'||x.t==='H'))){ const h=high[n++]; return {k:'카',r:'kha',t:h?'H':'F'}; }
+      return x;
     }));
-    let m=0; th = th.replace(/ครับ/g, () => forms[m++] ? 'คะ' : 'ค่ะ').replace(/ผม/g,'ฉัน');
+    let m=0; th = th.replace(/ครับ|ค่ะ|คะ/g, () => high[m++] ? 'คะ' : 'ค่ะ');
+  } else {
+    words = words.map(w => w.map(x => (x.r==='khrap'||(x.r==='kha'&&(x.t==='F'||x.t==='H'))) ? {k:'크랍',r:'khrap',t:'H'} : x));
+    th = th.replace(/ค่ะ|คะ/g, 'ครับ');
   }
+  // 1인칭: 남성 ผม / 여성 ฉัน (머리카락 ผม 제외)
+  let prevR = null;
+  words = words.map(w => w.map(x => { let o=x;
+    if(g==='f' && x.r==='phom' && !HAIR.includes(prevR)) o={k:'찬',r:'chan',t:'R'};
+    if(g==='m' && x.r==='chan' && x.t==='R') o={k:'폼',r:'phom',t:'R'};
+    prevR = x.r; return o; }));
+  th = g==='f' ? th.replace(/(?<!ย้อม|ตัด|สระ)ผม/g,'ฉัน') : th.replace(/ฉัน/g,'ผม');
   return {th, words};
 }
 function svgTone(t){ return `<svg viewBox="0 0 24 14"><path d="${PATHS[t]}" fill="none" stroke-width="2.6" stroke-linecap="round" class="t${t}"/></svg>`; }
@@ -452,6 +462,7 @@ function settingsView(){
   </div>`;
   h += `<div class="card" style="padding:6px 20px">
    <div class="set"><div class="l"><b>내 말투</b><span>문장 끝 존댓말 · ผม/ฉัน</span></div>${seg('gender',[['m','남성 ครับ'],['f','여성 ค่ะ']])}</div>
+   <div class="set"><div class="l"><b>상대 말투</b><span>상대방 문장도 이 말투로 바꿔 보여줘요</span></div>${seg('other',[['m','남성 ครับ'],['f','여성 ค่ะ']])}</div>
    <div class="set"><div class="l"><b>하루 새 표현</b><span>6개면 1주차 ≈ 1주, 52주 ≈ 1년</span></div>${seg('perDay',[[3,'3'],[5,'5'],[6,'6'],[8,'8']])}</div>
    <div class="set"><div class="l"><b>말하기 속도</b></div>${seg('rate',[[0.6,'느림'],[0.8,'보통'],[1,'원어민']])}</div>
    <div class="set"><div class="l"><b>로마자 표기</b><span>한글 발음 아래 작게 표시</span></div><button class="sw ${st.roman?'on':''}" data-act="roman"></button></div>
@@ -472,7 +483,7 @@ document.addEventListener('click', e => {
   if(el.dataset.say){ e.stopPropagation(); return speak(view(BYID[el.dataset.say]).th); }
   if(el.dataset.scene){ return openScene(el.dataset.scene); }
   if(el.dataset.week){ const n=Number(el.dataset.week); openWeeks.has(n)?openWeeks.delete(n):openWeeks.add(n); render(); return; }
-  if(el.dataset.set){ let v = el.dataset.val; if(el.dataset.set!=='gender') v = Number(v); S.settings[el.dataset.set]=v; if(el.dataset.set==='perDay' && S.today && !S.today.done.length) S.today=null; save(); render(); return; }
+  if(el.dataset.set){ let v = el.dataset.val; if(el.dataset.set!=='gender' && el.dataset.set!=='other') v = Number(v); S.settings[el.dataset.set]=v; if(el.dataset.set==='perDay' && S.today && !S.today.done.length) S.today=null; save(); render(); return; }
   const a = el.dataset.act;
   if(a==='settings'){ overlay = settingsView; render(); }
   else if(a==='close'){ stopSpeak(); playAll=false; overlay=null; sess=null; render(); }
